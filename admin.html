@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Apex CBT | Admin</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f6fb;margin:0;color:#172033}
+header{background:#102c57;color:white;padding:22px}main{max-width:1050px;margin:24px auto;padding:0 16px}
+.card{background:white;border-radius:12px;padding:18px;margin:14px 0;box-shadow:0 2px 12px #15294a12}
+input,button{padding:11px;border:1px solid #ccd5e2;border-radius:7px;margin:5px}
+button{background:#1457a6;color:white;border:0;cursor:pointer}
+table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #e5eaf1;text-align:left}
+.small{color:#5d6b80;font-size:13px}
+</style>
+</head>
+<body>
+<header><h2>New Apex Computer Education Centre</h2><div>CBT Portal — Single Admin Dashboard</div></header>
+<main>
+<section class="card" id="login">
+<h3>Admin Login</h3>
+<p class="small">Supabase Auth account required. Do not put service-role keys in this page.</p>
+<input id="url" placeholder="Supabase Project URL" style="width:min(420px,90%)">
+<input id="anon" placeholder="Supabase anon/public key" style="width:min(420px,90%)">
+<br><input id="email" type="email" placeholder="Admin email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Sign in</button><p id="msg"></p>
+</section>
+<section class="card" id="dashboard" hidden>
+<h3>Dashboard</h3><button onclick="loadData()">Refresh results</button><button onclick="logout()">Logout</button>
+<div id="stats"></div><h3>Recent Exam Results</h3>
+<div style="overflow:auto"><table><thead><tr><th>Student ID</th><th>Attempt</th><th>Submitted</th><th>Score</th><th>%</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+let sb;
+async function login(){
+ const url=document.getElementById('url').value.trim(), anon=document.getElementById('anon').value.trim();
+ sb=window.supabase.createClient(url,anon);
+ const {data,error}=await sb.auth.signInWithPassword({email:document.getElementById('email').value,password:document.getElementById('password').value});
+ if(error){document.getElementById('msg').textContent=error.message;return;}
+ const {data:p,error:pe}=await sb.from('profiles').select('role').eq('id',data.user.id).single();
+ if(pe||p.role!=='admin'){await sb.auth.signOut();document.getElementById('msg').textContent='This account is not authorized as admin.';return;}
+ document.getElementById('login').hidden=true;document.getElementById('dashboard').hidden=false;loadData();
+}
+async function loadData(){
+ const {data,error}=await sb.from('exam_attempts').select('id,student_id,submitted_at,marks,percentage,status,correct,wrong,unattempted').order('created_at',{ascending:false}).limit(100);
+ if(error){alert(error.message);return;}
+ document.getElementById('stats').textContent='Total attempts shown: '+data.length;
+ document.getElementById('rows').innerHTML=data.map(x=>`<tr><td>${x.student_id}</td><td>${x.id}</td><td>${x.submitted_at||'In progress'}</td><td>${x.marks??'-'} (${x.correct??'-'} correct)</td><td>${x.percentage??'-'}%</td><td>${x.status}</td></tr>`).join('');
+}
+async function logout(){await sb.auth.signOut();location.reload();}
+</script>
+</body></html>

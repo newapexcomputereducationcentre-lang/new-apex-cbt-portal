@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Apex CBT Portal | Student</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172033;font-family:Arial,sans-serif}
+header{background:#102c57;color:#fff;padding:20px;text-align:center}main{max-width:900px;margin:22px auto;padding:0 14px}
+.card{background:white;border-radius:14px;padding:20px;margin:14px 0;box-shadow:0 3px 14px #15294a12}
+input,button,select{padding:11px;border:1px solid #cbd5e1;border-radius:8px;margin:5px 0;width:100%}
+button{background:#1457a6;color:white;border:0;font-weight:bold;cursor:pointer}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.hidden{display:none}.muted{color:#65748b;font-size:13px}.option{display:block;padding:12px;border:1px solid #dbe3ee;border-radius:9px;margin:8px 0}
+.top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:bold}
+</style>
+</head>
+<body>
+<header><h2>New Apex Computer Education Centre</h2><div>Computer Based Test — Student Portal</div></header>
+<main>
+<section class="card" id="login">
+<h3>Student Login / Registration</h3>
+<p class="muted">अपने संस्थान से प्राप्त Registration ID और Password से Login करें। नए विद्यार्थी को Admin से Registration करवाना होगा।</p>
+<div class="grid">
+<input id="regid" placeholder="Registration ID">
+<input id="pass" type="password" placeholder="Password">
+</div>
+<button onclick="login()">Login</button><p id="msg" class="muted"></p>
+</section>
+<section class="card hidden" id="exam">
+<div class="top"><span id="studentLabel"></span><span id="timer">60:00</span></div>
+<p id="sectionLabel" class="muted"></p><h3 id="qtext"></h3><div id="qhi"></div>
+<div id="opts"></div>
+<div class="grid"><button onclick="prevQ()">Previous</button><button onclick="nextQ()">Next</button><button onclick="markReview()">Mark for Review</button><button onclick="submitExam()">Submit Exam</button></div>
+<p id="nav" class="muted"></p>
+</section>
+<section class="card hidden" id="result"><h3>Exam Result</h3><div id="resultText"></div><button onclick="location.reload()">Logout</button></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script>
+<script>
+const sb=window.supabase.createClient(window.APEX_SUPABASE_CONFIG.url,window.APEX_SUPABASE_CONFIG.anonKey);
+let user=null,attempt=null,questions=[],answers={},review={},idx=0,deadline=0,tick=null;
+async function login(){
+ const id=document.getElementById('regid').value.trim(),pw=document.getElementById('pass').value;
+ const {data,error}=await sb.functions.invoke('student-login',{body:{registration_id:id,password:pw}});
+ if(error||!data?.session){document.getElementById('msg').textContent=data?.error||error?.message||'Login failed';return;}
+ const {error:se}=await sb.auth.setSession(data.session);
+ if(se){document.getElementById('msg').textContent=se.message;return;}
+ user=data.profile;document.getElementById('login').classList.add('hidden');
+ document.getElementById('exam').classList.remove('hidden');
+ document.getElementById('studentLabel').textContent=user.full_name+' | '+user.registration_id;
+ await startExam();
+}
+async function startExam(){
+ const {data,error}=await sb.functions.invoke('start-exam');
+ if(error||!data?.attempt){alert(data?.error||error?.message||'Exam could not start');return;}
+ attempt=data.attempt;questions=data.questions||[];
+ deadline=new Date(attempt.started_at).getTime()+3600000;
+ draw();tick=setInterval(updateTimer,1000);updateTimer();
+}
+function updateTimer(){let left=Math.max(0,Math.floor((deadline-Date.now())/1000));document.getElementById('timer').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(left<=0){clearInterval(tick);submitExam();}}
+function draw(){
+ let q=questions[idx];if(!q)return;
+ document.getElementById('sectionLabel').textContent=q.section+' | Question '+(idx+1)+' of '+questions.length;
+ document.getElementById('qtext').textContent=q.question_en;document.getElementById('qhi').textContent=q.question_hi;
+ const opts=[['A',q.option_a_en,q.option_a_hi],['B',q.option_b_en,q.option_b_hi],['C',q.option_c_en,q.option_c_hi],['D',q.option_d_en,q.option_d_hi]];
+ document.getElementById('opts').innerHTML=opts.map(o=>`<label class="option"><input style="width:auto" type="radio" name="answer" value="${o[0]}" ${answers[q.id]===o[0]?'checked':''} onchange="answers[${q.id}]='${o[0]}'"> <b>${o[0]}.</b> ${o[1]}<br>${o[2]}</label>`).join('');
+ document.getElementById('nav').textContent=questions.map((x,i)=>(i+1)+(answers[x.id]?' ✓':'')+(review[x.id]?' ★':'')).join('   ');
+}
+function nextQ(){if(idx<questions.length-1){idx++;draw();}}
+function prevQ(){if(idx>0){idx--;draw();}}
+function markReview(){review[questions[idx].id]=!review[questions[idx].id];draw();}
+async function submitExam(){
+ if(!attempt)return;if(tick)clearInterval(tick);
+ const payload=questions.map(q=>({question_id:q.id,selected_option:answers[q.id]||null,marked_for_review:!!review[q.id]})).filter(x=>x.selected_option);
+ const {data,error}=await sb.functions.invoke('submit-exam',{body:{attempt_id:attempt.id,answers:payload}});
+ document.getElementById('exam').classList.add('hidden');document.getElementById('result').classList.remove('hidden');
+ document.getElementById('resultText').textContent=error?(data?.error||error.message):`Attempted: ${data.result.attempted} | Correct: ${data.result.correct} | Wrong: ${data.result.wrong} | Unattempted: ${data.result.unattempted} | Marks: ${data.result.marks} | Percentage: ${data.result.percentage}% | ${data.result.passed?'PASS':'NOT PASS'}`;
+}
+</script></body></html>
